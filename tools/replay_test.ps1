@@ -44,6 +44,9 @@ $GraphicsBackup = "$Graphics.replay-backup"
 if ($Fullscreen -and -not (Test-Path -LiteralPath $Graphics -PathType Leaf)) {
     throw "Fullscreen replay requested but graphics config is missing: $Graphics"
 }
+if ($Fullscreen -and (Test-Path -LiteralPath $GraphicsBackup)) {
+    throw "A previous fullscreen replay backup already exists; restore or inspect it before retrying: $GraphicsBackup"
+}
 if ($Video) {
     if ($FfmpegPath) {
         if (-not (Test-Path -LiteralPath $FfmpegPath -PathType Leaf)) {
@@ -110,18 +113,18 @@ try {
 
     if ($Video) {
         Start-Sleep -Seconds 3
-        $recArgs = @{
-            FilePath = $FfmpegPath
-            PassThru = $true
-            WindowStyle = 'Hidden'
-            RedirectStandardError = "$Base.ffmpeg.log"
-            ArgumentList = @(
-                '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'ddagrab=framerate=60,hwdownload,format=bgra',
-                '-t', "$($MaxSeconds + 5)", '-vf', 'scale=960:-2', '-c:v', 'libx264',
-                '-preset', 'ultrafast', '-crf', '20', '-pix_fmt', 'yuv420p', "$Base.mkv"
-            )
-        }
-        $rec = Start-Process @recArgs
+        $recInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $recInfo.FileName = $FfmpegPath
+        $videoPath = "$Base.mkv"
+        $recInfo.Arguments = '-y -loglevel error -f lavfi -i ddagrab=framerate=60,hwdownload,format=bgra -vf scale=960:-2 -c:v libx264 -preset ultrafast -crf 20 -pix_fmt yuv420p "' + $videoPath + '"'
+        $recInfo.UseShellExecute = $false
+        $recInfo.CreateNoWindow = $true
+        $recInfo.RedirectStandardInput = $true
+        $recInfo.RedirectStandardError = $true
+        $rec = New-Object System.Diagnostics.Process
+        $rec.StartInfo = $recInfo
+        if (-not $rec.Start()) { throw 'Could not start ffmpeg desktop capture.' }
+        $ffmpegErrorTask = $rec.StandardError.ReadToEndAsync()
     }
 
     $deadline = (Get-Date).AddSeconds($MaxSeconds)
@@ -146,6 +149,19 @@ try {
     if (-not (Test-Path -LiteralPath $metricsPath -PathType Leaf) -or (Get-Item $metricsPath).Length -eq 0) {
         throw "Replay completed but no display metrics were written: $metricsPath"
     }
+    if ($Video -and $rec -and -not $rec.HasExited) {
+        $rec.StandardInput.WriteLine('q')
+        $rec.StandardInput.Flush()
+        if (-not $rec.WaitForExit(15000)) {
+            Stop-Process -Id $rec.Id -Force -ErrorAction SilentlyContinue
+            throw "ffmpeg did not finalize the video capture. See $Base.ffmpeg.log"
+        }
+        $ffmpegErrorTask.Result | Set-Content "$Base.ffmpeg.log" -Encoding utf8
+        if ($rec.ExitCode -ne 0) { throw "ffmpeg exited with code $($rec.ExitCode). See $Base.ffmpeg.log" }
+    }
+    if ($Video -and (-not (Test-Path "$Base.mkv") -or (Get-Item "$Base.mkv").Length -eq 0)) {
+        throw "ffmpeg did not produce a video file: $Base.mkv"
+    }
     "RESULT=PASS"
     "METRICS=$metricsPath"
     "LOG=$Base.log"
@@ -156,12 +172,19 @@ finally {
         Stop-Process -Id $game.Id -Force -ErrorAction SilentlyContinue
     }
     if ($rec -and -not $rec.HasExited) {
-        $recDeadline = (Get-Date).AddSeconds(15)
-        while (-not $rec.HasExited -and (Get-Date) -lt $recDeadline) {
-            Start-Sleep -Milliseconds 250
-            $rec.Refresh()
+        try {
+            $rec.StandardInput.WriteLine('q')
+            $rec.StandardInput.Flush()
+            if (-not $rec.WaitForExit(15000)) {
+                Stop-Process -Id $rec.Id -Force -ErrorAction SilentlyContinue
+            }
         }
-        if (-not $rec.HasExited) { Stop-Process -Id $rec.Id -Force -ErrorAction SilentlyContinue }
+        catch {
+            Stop-Process -Id $rec.Id -Force -ErrorAction SilentlyContinue
+        }
+    }
+    if ($Video -and $ffmpegErrorTask -and $rec -and $rec.HasExited) {
+        try { $ffmpegErrorTask.Result | Set-Content "$Base.ffmpeg.log" -Encoding utf8 } catch {}
     }
     if ($graphicsBackedUp -and (Test-Path -LiteralPath $GraphicsBackup)) {
         Copy-Item $GraphicsBackup $Graphics -Force
