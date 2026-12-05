@@ -5,6 +5,7 @@
 #include <cstring>
 #include <string>
 #include <vector>
+#include <initializer_list>
 namespace ts2::input_replay {
 struct Poll {
     uint16_t buttons;
