@@ -71,6 +71,7 @@ foreach ($key in $envKeys) {
 }
 $game = $null
 $rec = $null
+$ffmpegErrorTask = $null
 $graphicsBackedUp = $false
 try {
     [Environment]::SetEnvironmentVariable('TS2_INPUT_RECORD', '', 'Process')
@@ -87,14 +88,12 @@ try {
         Copy-Item $Graphics $GraphicsBackup -Force
         $graphicsBackedUp = $true
         $graphicsText = [IO.File]::ReadAllText($Graphics)
-        if ($graphicsText -notmatch '"wm_option"\s*:') {
-            throw "graphics.json does not contain wm_option: $Graphics"
+        $windowModePattern = '"wm_option"\s*:\s*"[^"]*"'
+        if ([regex]::Matches($graphicsText, $windowModePattern).Count -ne 1) {
+            throw "Expected exactly one wm_option in graphics.json: $Graphics"
         }
-        $graphicsText = [regex]::Replace(
-            $graphicsText,
-            '"wm_option"\s*:\s*"[^"]*"',
-            '"wm_option": "Fullscreen"',
-            1
+        $graphicsText = ([regex]::new($windowModePattern)).Replace(
+            $graphicsText, '"wm_option": "Fullscreen"', 1
         )
         [IO.File]::WriteAllText($Graphics, $graphicsText, (New-Object Text.UTF8Encoding($false)))
     }
