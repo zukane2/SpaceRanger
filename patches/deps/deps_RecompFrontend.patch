@@ -473,3 +473,25 @@ index cace84f..dd9f92f 100644
          }
      }
      return nullptr;
+diff --git a/recompinput/src/input_state.cpp b/recompinput/src/input_state.cpp
+--- a/recompinput/src/input_state.cpp
++++ b/recompinput/src/input_state.cpp
+@@ -28,5 +28,5 @@
+     std::array<float, 2> pending_mouse_delta{};
+ 
+     InputArray<float> cur_rumble{};
+-    InputArray<bool> rumble_active{};
++    InputArray<std::atomic_bool> rumble_active{};
+ } InputState;
+@@ -69,5 +69,6 @@
+ }
+ 
+ void recompinput::set_rumble(int controller_num, bool on) {
+-    InputState.rumble_active[controller_num] = on;
++    if (controller_num < 0 || controller_num >= static_cast<int>(InputState.rumble_active.size())) return;
++    InputState.rumble_active[controller_num].store(on, std::memory_order_relaxed);
+ }
+@@ -107,2 +108,2 @@
+-        if (InputState.rumble_active[i]) {
++        if (InputState.rumble_active[i].load(std::memory_order_relaxed)) {
+             InputState.cur_rumble[i] += 0.17f;
