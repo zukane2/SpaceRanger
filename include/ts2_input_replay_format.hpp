@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -32,8 +33,9 @@ inline bool valid_axis(float value) {
 inline bool decode(const std::vector<uint8_t>& bytes, ReplayData& output, std::string& error) {
     output = {};
     error.clear();
-    const bool has_ts2_prefix = bytes.size() >= 6 &&
-        std::memcmp(bytes.data(), "TS2INP", 6) == 0;
+    const size_t prefix_size = std::min<size_t>(bytes.size(), 6);
+    const bool has_ts2_prefix = prefix_size != 0 &&
+        std::memcmp(bytes.data(), "TS2INP", prefix_size) == 0;
     if (has_ts2_prefix) {
         if (bytes.size() < sizeof(Magic) ||
             std::memcmp(bytes.data(), Magic, sizeof(Magic)) != 0) {
