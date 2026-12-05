@@ -1108,10 +1108,9 @@ Ts2RdramStorage g_rdram{};
 
 // TS2 OLDNATIVE V79 CANONICAL OWNERSHIP CUTOVER
 
-// TS2 OLDNATIVE V29 INACTIVE GAMEENTRY CALLBACK BODIES.
-//
-// These callbacks are compile-proven only in V29. They are not reached while
-// supported_games[].is_enabled=false and main() still enters run_stage61().
+// Canonical GameEntry callbacks used by supported_games[0] in the
+// RecompFrontend-owned runtime. on_init binds the runtime's RDRAM and restores
+// the project-specific native function mappings after recomp::init().
 void ts2_b0d_runtime_on_init(uint8_t* rdram, recomp_context* ctx) {
     (void)ctx;
 
@@ -1146,7 +1145,7 @@ void ts2_b0d_runtime_entrypoint(uint8_t* rdram, recomp_context* ctx) {
 
     recomp_entrypoint(rdram, ctx);
 }
-// TS2 OLDNATIVE V29 INACTIVE GAMEENTRY CALLBACK BODIES END
+// Canonical GameEntry callbacks END
 
 std::mutex g_thread_mutex;
 std::condition_variable g_thread_cv;
@@ -16509,22 +16508,25 @@ static void ts2_v79_capture_audio_rsp_if_requested(const OSTask* task) {
 
     const OSTask captured_task = *task;
     const std::vector<uint8_t> captured_rdram(g_rdram.begin(), g_rdram.end());
-    // Each press gets its own pair, so a "sounds fine" and a "sounds missing"
-    // capture from the same session can be compared.
-    const std::string stamp = std::to_string(static_cast<long long>(std::time(nullptr)));
-    const std::string snapshotPath = "C:/SpaceRanger/docs/audio-captures/audio-snapshot-" + stamp + ".bin";
-    const std::string taskPath = "C:/SpaceRanger/docs/audio-captures/audio-task-" + stamp + ".bin";
+    // Use the executable's working directory (set during startup), not a
+    // developer-specific checkout path. Sub-second uniqueness prevents rapid
+    // F8 presses from overwriting the previous capture.
+    const auto stamp = std::to_string(static_cast<long long>(std::time(nullptr))) +
+        "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const std::filesystem::path capture_dir =
+        std::filesystem::current_path() / "docs" / "audio-captures";
     std::error_code mkdirError;
-    std::filesystem::create_directories("C:/SpaceRanger/docs/audio-captures", mkdirError);
-    const char* kSnapshotPath = snapshotPath.c_str();
-    const char* kTaskPath = taskPath.c_str();
+    std::filesystem::create_directories(capture_dir, mkdirError);
+    if (mkdirError) {
+        std::fprintf(stderr, "TS2 AUDIO RSP CAPTURE: cannot create %s: %s.\n",
+            capture_dir.string().c_str(), mkdirError.message().c_str());
+        return;
+    }
+    const std::filesystem::path snapshotPath = capture_dir / ("audio-snapshot-" + stamp + ".bin");
+    const std::filesystem::path taskPath = capture_dir / ("audio-task-" + stamp + ".bin");
 
-    std::ofstream snapshot_output(
-        kSnapshotPath,
-        std::ios::binary | std::ios::trunc);
-    std::ofstream task_output(
-        kTaskPath,
-        std::ios::binary | std::ios::trunc);
+    std::ofstream snapshot_output(snapshotPath, std::ios::binary | std::ios::trunc);
+    std::ofstream task_output(taskPath, std::ios::binary | std::ios::trunc);
 
     snapshot_output.write(
         reinterpret_cast<const char*>(captured_rdram.data()),
@@ -16539,16 +16541,16 @@ static void ts2_v79_capture_audio_rsp_if_requested(const OSTask* task) {
         std::fprintf(
             stderr,
             "TS2 AUDIO RSP CAPTURE: failed to write %s and %s.\n",
-            kSnapshotPath,
-            kTaskPath);
+            snapshotPath.string().c_str(),
+            taskPath.string().c_str());
     }
     else {
         std::fprintf(
             stderr,
             "TS2 AUDIO RSP CAPTURE: saved pre-execution task and 8 MiB RDRAM "
             "to %s and %s.\n",
-            kTaskPath,
-            kSnapshotPath);
+            taskPath.string().c_str(),
+            snapshotPath.string().c_str());
     }
     std::fflush(stderr);
 }
@@ -16751,6 +16753,7 @@ static void ts2_v79_gfx_init_autostart() {
 }
 
 extern "C" void ts2_install_runtime_diagnostics();
+extern "C" bool ts2_validate_input_replay();
 static int run_ts2_v79_canonical_runtime(bool check_assets_only = false) {
     ts2_install_runtime_diagnostics();
     // TS2 G169 STDOUT VISIBILITY FIX: diagnostic-only, no guest/game-logic
@@ -16844,9 +16847,16 @@ static int run_ts2_v79_canonical_runtime(bool check_assets_only = false) {
     // recomp::start_game, and "Load ROM" handles a missing ROM). Automated runs
     // (input replays, TS2_AUTOSTART=1) skip it, so they need a ROM up front.
     const char* ts2_replay_env = std::getenv("TS2_INPUT_REPLAY");
+    const char* ts2_autostart_env = std::getenv("TS2_AUTOSTART");
     const bool ts2_autostart =
-        std::getenv("TS2_AUTOSTART") != nullptr ||
+        (ts2_autostart_env != nullptr && ts2_autostart_env[0] != '\0' &&
+            std::strcmp(ts2_autostart_env, "0") != 0) ||
         (ts2_replay_env != nullptr && ts2_replay_env[0] != '\0');
+
+    if (!ts2_validate_input_replay()) {
+        std::fputs("TS2 STARTUP: invalid or unavailable input replay; refusing to start.\n", stderr);
+        return 9;
+    }
 
     std::u8string game_id = u8"spaceranger";
     if (!ts2_ensure_rom(game_id, ts2_autostart) && ts2_autostart) {
