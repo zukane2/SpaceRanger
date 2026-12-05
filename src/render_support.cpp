@@ -595,7 +595,7 @@ extern "C" uint32_t ts2_object_list(uint32_t original) {
 // with the camera angle. In full mode the rectangle is always the whole
 // (widened) screen; the z-buffer handles occlusion.
 extern "C" void ts2_room_mesh_bounds(uint8_t* rdram, recomp_context* ctx) {
-    if (draw_mode() != DrawMode::Full) return;
+    if (!buffers_relocated()) return;
     const int margin = ts2_wide_margin();
     ctx->r3 = ADD32(-margin, 0);                    // x min (0x4B4)
     ctx->r4 = ADD32(320 + margin, 0);               // x max (0x4B8)
