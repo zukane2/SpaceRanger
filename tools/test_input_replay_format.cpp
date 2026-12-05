@@ -1,5 +1,6 @@
 #include "ts2_input_replay_format.hpp"
 #include <cstdio>
+#include <initializer_list>
 #include <cstring>
 #include <limits>
 #include <vector>
@@ -53,6 +54,8 @@ int main() {
     bad_version[6] = '3';
     bad_version.insert(bad_version.end(), sizeof(FramePoll), 0);
     check(!decode(bad_version, decoded, error), "unknown TS2 format version rejected");
+    std::vector<uint8_t> partial_magic{'T', 'S', '2', 'I', 'N'};
+    check(!decode(partial_magic, decoded, error), "truncated TS2 format prefix rejected");
     if (failures == 0) std::puts("PASS: input replay format validation");
     return failures == 0 ? 0 : 1;
 }
