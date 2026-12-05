@@ -2,10 +2,8 @@
 # SpaceRanger
 # Toy Story 2: Buzz Lightyear to the Rescue (N64) - native static recompilation
 #
-# Adapted from the ToyStory2OldNative build, which is the only configuration of
-# these dependencies known to compile, link and boot. What is new here is the
-# recompilation itself: 1184 functions across 21 sections, with all nineteen
-# low-memory overlays modelled explicitly (see docs/STATUS.md).
+# Adapted from the ToyStory2OldNative build. The pinned dependency revisions
+# and project-local patches are recorded in patches/deps/MANIFEST.md.
 #
 # Rendering fixes live in source and regeneration hooks. This build does not
 # depend on the historical injected bridge DLL or its HFR patches.
@@ -27,10 +25,8 @@ if(MSVC AND TS2_RELEASE_SYMBOLS)
         $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
 
-# SpaceRanger builds entirely from trees inside this project. The runtime
-# dependencies were copied from ToyStory2OldNative with their local
-# modifications intact; see docs/deps-provenance.md and docs/deps-*.diff for
-# the exact revisions and the delta from upstream.
+# SpaceRanger builds from dependency checkouts restored at the pinned upstream
+# commits plus the project-owned patches under patches/deps/.
 #
 # RecompiledFuncs is a copy of a generated N64Recomp pass; see
 # RecompiledFuncs/SOURCE_PASS.txt. Regenerate with tools/run_overlays_pass10.ps1.
@@ -540,9 +536,19 @@ if(TARGET spaceranger)
 endif()
 # TS2 V152 RECOMPFRONTEND RUNTIME ASSETS END
 
-# Optional focused integration checks; does not launch the game or need speakers.
-add_executable(ts2_projection_check EXCLUDE_FROM_ALL tools/test_ts2_projection.cpp)
-target_include_directories(ts2_projection_check PRIVATE "${CMAKE_CURRENT_LIST_DIR}/deps/rt64/src")
+# ROM-independent tests are part of the normal test build and can run in CI.
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(ts2_projection_check tools/test_ts2_projection.cpp)
+    target_include_directories(ts2_projection_check PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/deps/rt64/src")
+    add_test(NAME ts2_projection_check COMMAND ts2_projection_check)
+
+    add_executable(ts2_input_replay_format_check tools/test_input_replay_format.cpp)
+    target_include_directories(ts2_input_replay_format_check PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/include")
+    add_test(NAME ts2_input_replay_format_check COMMAND ts2_input_replay_format_check)
+endif()
 
 option(TS2_BUILD_AUDIO_TESTS "Build RSP/SDL audio integration checks" OFF)
 if(TS2_BUILD_AUDIO_TESTS)
@@ -558,10 +564,16 @@ if(TS2_BUILD_AUDIO_TESTS)
     target_link_libraries(ts2_audio_smoke PRIVATE librecomp)
     target_link_directories(ts2_audio_smoke PRIVATE "${TS2_FRONTEND_SDL2_LIBDIR}")
     target_link_libraries(ts2_audio_smoke PRIVATE SDL2)
+    if(BUILD_TESTING)
+        add_test(NAME ts2_audio_smoke COMMAND ts2_audio_smoke)
+    endif()
     add_executable(ts2_audio_pacing tools/test_audio_pacing.cpp)
     target_include_directories(ts2_audio_pacing PRIVATE "${TS2_FRONTEND_SDL2_INCLUDE}")
     target_link_directories(ts2_audio_pacing PRIVATE "${TS2_FRONTEND_SDL2_LIBDIR}")
     target_link_libraries(ts2_audio_pacing PRIVATE SDL2)
+    if(BUILD_TESTING)
+        add_test(NAME ts2_audio_pacing COMMAND ts2_audio_pacing)
+    endif()
     add_executable(ts2_audio_replay tools/test_audio_replay.cpp tools/audio_rsp_scalar.cpp rsp/ts2_aspMain.cpp)
     target_include_directories(ts2_audio_replay PRIVATE "${N64MR_DIR}/librecomp/include"
         "${N64MR_DIR}/N64Recomp/include" "${N64MR_DIR}/ultramodern/include")
@@ -578,4 +590,7 @@ if(TS2_BUILD_RENDER_TESTS)
         $<TARGET_PROPERTY:rt64,COMPILE_DEFINITIONS>)
     target_link_directories(ts2_frame_matching PRIVATE "${TS2_FRONTEND_SDL2_LIBDIR}")
     target_link_libraries(ts2_frame_matching PRIVATE rt64)
+    if(BUILD_TESTING)
+        add_test(NAME ts2_frame_matching COMMAND ts2_frame_matching)
+    endif()
 endif()

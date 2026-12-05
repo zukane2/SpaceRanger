@@ -1,7 +1,7 @@
 # Exports each dependency's SpaceRanger changes (upstream base -> current
 # "spaceranger" HEAD) to patches/deps, and rewrites MANIFEST.md.
 $ErrorActionPreference = 'Stop'
-$Root = 'C:\SpaceRanger'
+$Root = Split-Path -Parent $PSScriptRoot
 $deps = @(
     @{ Dir = 'deps\rt64'; Base = '5473732a822a4423b5696e7cb18fecc425a59875'; Patch = 'deps_rt64.patch'; Url = 'https://github.com/rt64/rt64' },
     @{ Dir = 'deps\rt64\src\contrib\plume'; Base = 'd890ac899e505fb30040e037a4037cdeca68f033'; Patch = 'deps_rt64_src_contrib_plume.patch'; Url = 'https://github.com/renderbag/plume' },

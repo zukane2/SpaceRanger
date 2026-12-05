@@ -11,3 +11,14 @@ matching patch in this folder (`git apply` inside that directory).
 | deps/N64ModernRuntime/N64Recomp | https://github.com/N64Recomp/N64Recomp | 81213c1831fab2521a6a5459c67b63437d67e253 | 635e358e52322cf3c80df6afdc821fcaad79e197 |
 | deps/RecompFrontend | https://github.com/N64Recomp/RecompFrontend | b1a1477c6556aeb7ed45defbfb5924f721efebc1 | e9d7c4cfc576d7404fd866b88aab91ae399aa3fa |
 | tools/N64Recomp | https://github.com/N64Recomp/N64Recomp | ffb39cdad1da5de07eaaa48bd1db4a89a7986771 | 8cec62aac1ffb1b1ac1b61c3e06eb9d4145415ad |
+
+## Project-local dependency follow-ups
+
+The RecompFrontend patch also carries a small follow-up change after the
+recorded SpaceRanger dependency commit: `recompinput/src/input_state.cpp`
+uses atomic rumble-active state because the guest input thread writes it while
+the VI thread reads it. This keeps the patch reproducible from the pinned
+upstream base even before the dependency checkout's own `spaceranger` branch
+is re-exported. When dependency checkouts are next refreshed, commit this
+change in `deps/RecompFrontend` and regenerate the patch and manifest with
+`tools/export_dep_patches.ps1`.

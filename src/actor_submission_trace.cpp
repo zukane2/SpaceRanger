@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
+#include <filesystem>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -47,12 +48,19 @@ uint64_t now() {
 }
 void save(Trace& trace) {
     if (trace.captures >= 3 || trace.sequence == 0) return;
-    char path[256];
-    std::snprintf(path, sizeof(path), "C:/SpaceRanger/docs/actor-trace-%llu-%u.csv",
-        static_cast<unsigned long long>(now()), ++trace.captures);
-    FILE* output = std::fopen(path, "wx");
+    std::error_code path_error;
+    const std::filesystem::path output_dir = std::filesystem::current_path() / "docs";
+    std::filesystem::create_directories(output_dir, path_error);
+    if (path_error) {
+        std::fprintf(stderr, "TS2 actor trace: cannot create %s: %s\n",
+            output_dir.string().c_str(), path_error.message().c_str());
+        return;
+    }
+    const auto stamp = std::to_string(now()) + "-" + std::to_string(++trace.captures);
+    const std::filesystem::path output_path = output_dir / ("actor-trace-" + stamp + ".csv");
+    FILE* output = std::fopen(output_path.string().c_str(), "wx");
     if (!output) {
-        std::fprintf(stderr, "TS2 actor trace: cannot create %s\n", path);
+        std::fprintf(stderr, "TS2 actor trace: cannot create %s\n", output_path.string().c_str());
         return;
     }
     std::fputs("sequence,frame,utc_ms,pc,object,r2,r3,part,matrix,display_list,camera,model,flags,scalar,x,y,z", output);
@@ -71,11 +79,11 @@ void save(Trace& trace) {
     const bool failed = std::ferror(output) != 0;
     const int close_result = std::fclose(output);
     if (failed || close_result != 0) {
-        std::fprintf(stderr, "TS2 actor trace: incomplete write to %s\n", path);
+        std::fprintf(stderr, "TS2 actor trace: incomplete write to %s\n", output_path.string().c_str());
     }
     else {
         std::fprintf(stderr, "TS2 actor trace: saved %llu events to %s; RT64 capture request %s\n",
-            static_cast<unsigned long long>(trace.sequence - first), path,
+            static_cast<unsigned long long>(trace.sequence - first), output_path.string().c_str(),
             ts2_request_frame_capture() ? "accepted" : "unavailable (enable TS2_FRAME_CAPTURE)");
     }
     std::fflush(stderr);

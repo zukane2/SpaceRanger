@@ -215,8 +215,9 @@ void capture_input(const int16_t* samples, size_t count) {
     if (written > 400u * 1024u * 1024u) return;
     file.write(reinterpret_cast<const char*>(samples), static_cast<std::streamsize>(count * sizeof(int16_t)));
     written += static_cast<uint32_t>(count * sizeof(int16_t));
-    static uint64_t calls = 0;
-    if ((++calls % 64) != 0) return;
+    // Replay tests may terminate via _Exit, which skips static destructors
+    // and audio shutdown. Keep the WAV header current on every captured buffer
+    // so even an interrupted diagnostic capture remains readable.
     const auto end = file.tellp();
     std::array<char, 44> header{};
     auto u16 = [&](size_t offset, uint16_t value) { std::memcpy(header.data() + offset, &value, 2); };
