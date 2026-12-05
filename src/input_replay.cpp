@@ -33,6 +33,8 @@ bool initialized = false;
 bool replaying = false;
 bool replay_requested = false;
 bool replay_valid = true;
+bool record_requested = false;
+bool record_valid = true;
 bool frame_tagged = false;
 std::vector<Poll> replay;
 size_t replay_pos = 0;
@@ -85,14 +87,18 @@ void init_locked() {
         return;
     }
     if (const char* path = std::getenv("TS2_INPUT_RECORD"); path && *path) {
+        record_requested = true;
         record_file = std::fopen(path, "wb");
-        if (record_file && std::fwrite(ts2::input_replay::Magic,
-                sizeof(ts2::input_replay::Magic), 1, record_file) != 1) {
+        if (record_file &&
+            (std::fwrite(ts2::input_replay::Magic,
+                sizeof(ts2::input_replay::Magic), 1, record_file) != 1 ||
+             std::fflush(record_file) != 0)) {
             std::fclose(record_file);
             record_file = nullptr;
         }
+        record_valid = record_file != nullptr;
         std::fprintf(stderr, "TS2 INPUT: recording frame-tagged reads to %s (%s)\n",
-            path, record_file ? "ok" : "FAILED");
+            path, record_valid ? "ok" : "FAILED");
     }
 }
 
@@ -161,7 +167,8 @@ bool frame_replay_read(uint16_t* buttons, float* x, float* y) {
 extern "C" bool ts2_validate_input_replay() {
     std::lock_guard<std::mutex> lock(replay_mutex);
     init_locked();
-    return !replay_requested || replay_valid;
+    return (!replay_requested || replay_valid) &&
+        (!record_requested || record_valid);
 }
 
 extern "C" uint64_t ts2_input_replay_position() {
@@ -206,6 +213,7 @@ bool ts2_get_input(int controller_num, uint16_t* buttons, float* x, float* y) {
             std::fprintf(stderr, "TS2 INPUT: recording write failed; recording stopped.\n");
             std::fclose(record_file);
             record_file = nullptr;
+            record_valid = false;
         }
         else {
             static uint64_t recorded = 0;
