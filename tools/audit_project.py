@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Fast source-only checks for SpaceRanger's repository and test wiring."""
 from __future__ import annotations
-import subprocess
 import sys
 from pathlib import Path
 
@@ -75,6 +74,8 @@ require("RESULT=PASS" in replay_script and "metricsPath" in replay_script,
 # is excluded because it contains historical upstream lines by design.
 for directory in ("src", "tools"):
     for path in (ROOT / directory).rglob("*"):
+        if path.resolve() == Path(__file__).resolve():
+            continue
         if not path.is_file() or path.suffix.lower() not in {
             ".cpp", ".c", ".h", ".hpp", ".ps1", ".py"
         }:
