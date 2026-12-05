@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$Root = 'C:\SpaceRanger'
+$Root = Split-Path -Parent $PSScriptRoot
 $Python = Join-Path $Root '.venv\Scripts\python.exe'
 $Exe = Join-Path $Root 'build\N64Recomp\Release\N64Recomp.exe'
 $OriginalConfig = Join-Path $Root 'config\toystory2.us.rev0.recomp.toml'
