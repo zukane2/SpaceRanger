@@ -413,6 +413,7 @@ constexpr uint32_t kDlBuffers[2] = {0x80400000u, 0x80480000u};
 constexpr int32_t kDlSize = 0x80000;
 constexpr uint32_t kVertexBuffers[2] = {0x80500000u, 0x80600000u};
 constexpr int32_t kVertexCapacity = 0x100000 / 16;
+std::atomic<bool> full_buffers_safe{false};
 constexpr uint32_t kMatrixBase = 0x80700000u;
 constexpr uint32_t kMatrixStride = 0x10000u;
 constexpr uint32_t kOriginalMatrixStride = 0x4B00u;
@@ -420,7 +421,9 @@ constexpr uint32_t kInstanceTable = 0x80740000u;
 constexpr uint32_t kCanary = 0x807F0000u, kCanaryEnd = 0x80800000u;
 // func_8000D1B8 reads this word via lui 0x800C / lw -0x78F4.
 constexpr uint32_t kMatrixBasePointer = 0x800B870Cu;
-bool buffers_relocated() { return draw_mode() == DrawMode::Full; }
+bool buffers_relocated() {
+    return draw_mode() == DrawMode::Full && full_buffers_safe.load(std::memory_order_acquire);
+}
 
 struct DrawStats {
     uint64_t frames = 0;
@@ -443,19 +446,35 @@ bool region_is_zero(uint8_t* rdram, uint32_t begin, uint32_t end) {
 }
 
 extern "C" int32_t ts2_draw_limit(int32_t value) {
-    if (draw_mode() != DrawMode::Full || value <= 0) return value;
+    if (!buffers_relocated() || value <= 0) return value;
     return std::max(value, kFullDrawLimit);
 }
 
 // func_8000D1B8 (per-frame buffer setup), after the display-list base for this
 // frame's parity is loaded into a0. Also records the previous frame's usage.
 extern "C" uint32_t ts2_dl_buffer(uint8_t* rdram, uint32_t original) {
+    if (draw_mode() != DrawMode::Full) return original;
+    // The relocation is safe only if the game's upper RDRAM is unused. A
+    // warning followed by overwriting occupied memory is not a safe fallback.
+    static std::once_flag relocation_check_once;
+    std::call_once(relocation_check_once, [&] {
+        const bool upper_ram_clear = region_is_zero(rdram, 0x80400000u, kCanaryEnd);
+        full_buffers_safe.store(upper_ram_clear, std::memory_order_release);
+        if (!upper_ram_clear) {
+            std::fputs("TS2 draw distance: upper RDRAM is occupied; full draw-distance relocation disabled.\n", stderr);
+            std::fflush(stderr);
+        }
+    });
     if (!buffers_relocated()) return original;
-    static bool checked = false;
-    if (!checked) {
-        checked = true;
-        if (!region_is_zero(rdram, 0x80400000u, kCanaryEnd))
-            std::fprintf(stderr, "TS2 draw distance: WARNING upper RDRAM was not empty before relocation\n");
+
+    // Check the overflow canary even when optional draw statistics are off.
+    static uint64_t relocation_frames = 0;
+    if ((++relocation_frames % 60u) == 0u &&
+        !region_is_zero(rdram, kCanary, kCanaryEnd)) {
+        full_buffers_safe.store(false, std::memory_order_release);
+        std::fputs("TS2 draw distance: upper-RDRAM canary was modified; relocation disabled for subsequent frames.\n", stderr);
+        std::fflush(stderr);
+        return original;
     }
     // Previous frame's peak usage (its buffers are still described by the globals).
     if (FILE* f = draw_stats_file()) {
@@ -541,7 +560,7 @@ bool room_visible(uint8_t* rdram, uint32_t row_offset) {
 }
 
 extern "C" int32_t ts2_room_selected(int32_t visible) {
-    return draw_mode() == DrawMode::Full ? 1 : visible;
+    return buffers_relocated() ? 1 : visible;
 }
 
 // func_80054CDC takes the record count from the room of the *first record* at
@@ -549,7 +568,7 @@ extern "C" int32_t ts2_room_selected(int32_t visible) {
 // next room's records and run past the end of the list. Only rooms that own
 // records are forced in (func_800550DC already checks this itself).
 extern "C" int32_t ts2_room_selected_records(uint8_t* rdram, uint32_t row_offset, int32_t visible) {
-    if (draw_mode() != DrawMode::Full || visible) return visible;
+    if (!buffers_relocated() || visible) return visible;
     return MEM_H(0, ADD32(kRoomTable + row_offset + 0x10u, 0)) > 0 ? 1 : 0;
 }
 
@@ -558,7 +577,7 @@ extern "C" int32_t ts2_room_selected_records(uint8_t* rdram, uint32_t row_offset
 // camera frustum (as func_80054CDC's hook already does).
 extern "C" int32_t ts2_room_bounded(uint8_t* rdram, uint32_t row_offset, int32_t bounded) {
     if (ts2_wide_margin()) return 0;
-    if (draw_mode() == DrawMode::Full && !room_visible(rdram, row_offset)) return 0;
+    if (buffers_relocated() && !room_visible(rdram, row_offset)) return 0;
     return bounded;
 }
 
@@ -695,7 +714,7 @@ extern "C" int ts2_wide_room_sphere_visible(uint8_t* rdram, uint32_t camera, uin
     const gpr c = ADD32(camera, 0), e = ADD32(entry, 0);
     const gpr row = ADD32(0x800B04B0u + MEM_BU(15, e) * 0x34u, 0);
     const bool bounded = MEM_BU(3, row) != 0 &&
-        (draw_mode() != DrawMode::Full || MEM_BU(0, row) != 0 || MEM_BU(1, row) != 0);
+        (!buffers_relocated() || MEM_BU(0, row) != 0 || MEM_BU(1, row) != 0);
     const int margin = ts2_wide_margin();
     return ts2_sphere_in_screen_rect(MEM_W(0x34, c), MEM_W(0x38, c), MEM_W(0x3C, c),
         MEM_HU(12, e), bounded ? MEM_H(4, row) : -margin, bounded ? MEM_H(6, row) : -ts2_vertical_guard(),
