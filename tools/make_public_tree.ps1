@@ -38,7 +38,7 @@ $files = @(
     'tools\release\README.txt', 'tools\release\THIRD-PARTY-NOTICES.txt',
     'tools\release\art\make_launcher_art.py', 'tools\release\art\Fredoka-OFL.txt'
 )
-$dirs = @('src', 'include', 'patches')
+$dirs = @('src', 'include', 'patches', '.github')
 # Only approved assets are published (allowlist).
 $assetFiles = @(
     'InterVariable.ttf', 'NotoEmoji-Regular.ttf', 'recomp.rcss',
